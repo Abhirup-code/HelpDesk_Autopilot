@@ -4,7 +4,7 @@ The articles live in the database so they can be searched and counted, and the
 starter set below is written in once, so a fresh install is not an empty shelf.
 """
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models import KnowledgeArticle, TicketType
@@ -141,9 +141,21 @@ def search_articles(
 def read_article(session: Session, slug: str) -> KnowledgeArticle | None:
     """One article, counting the read. Views are what tell you which pages earn their place."""
     article = session.scalar(select(KnowledgeArticle).where(KnowledgeArticle.slug == slug))
-    if article is not None:
-        article.views = (article.views or 0) + 1
-        session.commit()
+    if article is None:
+        return None
+    # Counted in the database, not in Python. Reading the number, adding one and writing
+    # it back loses a read whenever two people open the same page at once, which for a
+    # help desk page is the normal case rather than a rare one: everybody hits the same
+    # few articles on the same bad morning, so the busiest pages lost the most. The
+    # ordering in search_articles runs on this column, so the article that earned its
+    # place was the one most likely to slide down the list.
+    session.execute(
+        update(KnowledgeArticle)
+        .where(KnowledgeArticle.slug == slug)
+        .values(views=func.coalesce(KnowledgeArticle.views, 0) + 1)
+    )
+    session.commit()
+    session.refresh(article)
     return article
 
 
