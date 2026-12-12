@@ -104,6 +104,20 @@ def due_at(priority: Priority, created_at: datetime) -> datetime:
     return add_business_days(created_at, BUSINESS_DAYS[priority])
 
 
+def _date_in(details: dict, key: str, tzinfo) -> datetime | None:
+    """A date from a ticket's details, or None when it is missing or unreadable.
+
+    New tickets are validated before they get here, so this is for the ones that are
+    not new: a ticket reopened months later, or one restored from an older export.
+    Falling back to the plain priority target is the safe answer, and far better than
+    a 500 from the one call that was meant to set a realistic deadline.
+    """
+    try:
+        return datetime.fromisoformat(details[key]).replace(tzinfo=tzinfo)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def ticket_due_at(
     ticket_type: TicketType, priority: Priority, created_at: datetime, details: dict
 ) -> datetime:
@@ -111,12 +125,14 @@ def ticket_due_at(
     due = due_at(priority, created_at)
     if ticket_type == TicketType.NEW_HIRE:
         # Ready by 9:00 UTC on the start date, if that is sooner than the normal target.
-        start = datetime.fromisoformat(details["start_date"]).replace(
-            hour=9, tzinfo=created_at.tzinfo
-        )
-        return max(min(due, start), created_at)
+        start = _date_in(details, "start_date", created_at.tzinfo)
+        if start is None:
+            return due
+        return max(min(due, start.replace(hour=9)), created_at)
     if ticket_type == TicketType.OFFBOARDING:
         # Access must be gone within 1 hour after the last day ends.
-        last_day = datetime.fromisoformat(details["last_day"]).replace(tzinfo=created_at.tzinfo)
+        last_day = _date_in(details, "last_day", created_at.tzinfo)
+        if last_day is None:
+            return due
         return max(last_day + timedelta(days=1, hours=1), created_at + timedelta(hours=1))
     return due

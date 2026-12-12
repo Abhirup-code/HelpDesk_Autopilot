@@ -276,7 +276,12 @@ def reopen_ticket(session: Session, user: User, ticket_id: int, reason: str) -> 
     ticket.set_status(Status.IN_PROGRESS, now)
     # A fresh clock from now: the old due time is long past and judging the second
     # attempt by the first one's deadline would mark it late before work restarts.
-    ticket.due_at = sla.due_at(ticket.priority, now)
+    # Through ticket_due_at, not due_at, so the date rules in the SLA policy survive a
+    # reopen. A new hire has to be ready by nine on their start date, and the plain
+    # priority target does not know that: reopening the day before someone starts set
+    # a due time of nine the morning after, which is a day late by the only measure
+    # that matters, and the ticket showed as comfortably on time while it was.
+    ticket.due_at = sla.ticket_due_at(ticket.type, ticket.priority, now, ticket.details or {})
     session.add(
         TicketComment(
             ticket_id=ticket.id,
