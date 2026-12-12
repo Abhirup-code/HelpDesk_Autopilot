@@ -1,9 +1,12 @@
 """SLA rules from docs/sla-policy.md."""
 
+import logging
 import os
 from datetime import date, datetime, time, timedelta
 
 from app.models import Priority, TicketType
+
+log = logging.getLogger(__name__)
 
 # The working day a business-day target is counted in. P1 and P2 ignore all of this:
 # something urgent is urgent at two in the morning.
@@ -28,12 +31,25 @@ def holidays() -> frozenset[date]:
     raw = os.environ.get("HELPDESK_HOLIDAYS")
     values = [v.strip() for v in raw.split(",")] if raw else list(DEFAULT_HOLIDAYS)
     days = set()
+    ignored = []
     for value in values:
         try:
             days.add(date.fromisoformat(value))
         except ValueError:
-            # A typo in one date should not take the SLA clock down with it.
-            continue
+            # A typo in one date should not take the SLA clock down with it, but it
+            # must not go by in silence either: every ignored date is a day the desk
+            # is shut and the clock thinks it is open, so tickets fall due on it and
+            # the queue reports a breach for work nobody was there to do. Written in
+            # the European order, the whole list parses as nothing and the desk looks
+            # open every weekday of the year, with nothing anywhere to say so.
+            ignored.append(value)
+    if ignored:
+        log.warning(
+            "Ignoring %d unreadable date(s) in HELPDESK_HOLIDAYS (%s). "
+            "Dates must be YYYY-MM-DD. The help desk is treated as open on them.",
+            len(ignored),
+            ", ".join(repr(v) for v in ignored[:5]),
+        )
     return frozenset(days)
 
 
