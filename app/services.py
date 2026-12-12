@@ -31,6 +31,7 @@ from app.models import (
     aware,
     utcnow,
 )
+from app.policy import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from app.schemas import TicketCreate
 
 INVALID_LINK = "This link is invalid, expired or already used"
@@ -486,6 +487,15 @@ def find_link(session: Session, token: str) -> ResetToken:
 def redeem_link(session: Session, directory: Directory, token: str, new_password: str) -> str:
     """Set a directory password with a one-time link. Returns the username."""
     record = find_link(session, token)
+    # The length lived in the request schema and again in the portal's form handler, and
+    # the two had drifted: the API capped a password at 128 characters and the portal
+    # took any length at all. This module exists so the rules cannot differ between the
+    # two front ends, so the bounds belong here, where both of them pass through.
+    if not MIN_PASSWORD_LENGTH <= len(new_password) <= MAX_PASSWORD_LENGTH:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"Password must be between {MIN_PASSWORD_LENGTH} and {MAX_PASSWORD_LENGTH} characters",
+        )
     if record.username.lower() in new_password.lower():
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Password must not contain your username"

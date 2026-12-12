@@ -27,7 +27,12 @@ from starlette.middleware.sessions import SessionMiddleware
 from app import knowledge, services
 from app.directory import Directory
 from app.models import AuditEvent, Priority, Role, Status, TicketType, User, aware, utcnow
-from app.policy import DEPARTMENTS, MIN_PASSWORD_LENGTH, REQUESTABLE_GROUPS
+from app.policy import (
+    DEPARTMENTS,
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    REQUESTABLE_GROUPS,
+)
 from app.routes.approvals import csv_download
 from app.schemas import TicketCreate
 
@@ -671,6 +676,8 @@ def install_portal(
         problem = None
         if len(password) < MIN_PASSWORD_LENGTH:
             problem = f"Use at least {MIN_PASSWORD_LENGTH} characters."
+        elif len(password) > MAX_PASSWORD_LENGTH:
+            problem = f"Use at most {MAX_PASSWORD_LENGTH} characters."
         elif password != confirm:
             problem = "The two passwords don't match."
         if problem is None:

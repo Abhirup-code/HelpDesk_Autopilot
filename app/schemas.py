@@ -6,7 +6,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models import Priority, Status, TicketType
-from app.policy import DEPARTMENTS, MIN_PASSWORD_LENGTH, REQUESTABLE_GROUPS
+from app.policy import (
+    DEPARTMENTS,
+    MAX_PASSWORD_LENGTH,
+    MIN_PASSWORD_LENGTH,
+    REQUESTABLE_GROUPS,
+)
 
 NAME_PATTERN = r"^[A-Za-z][A-Za-z '\-]{0,63}$"
 USERNAME_PATTERN = r"^[a-z][a-z0-9]{1,31}$"
@@ -184,7 +189,7 @@ class AuditEventOut(BaseModel):
 
 
 class PasswordResetRedeem(BaseModel):
-    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)
 
 
 class InboxMessageOut(BaseModel):
