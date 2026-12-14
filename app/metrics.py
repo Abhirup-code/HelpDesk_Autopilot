@@ -164,16 +164,27 @@ def install_metrics(app: FastAPI, factory: sessionmaker[Session]) -> CollectorRe
         registry=registry,
     )
 
-    @app.middleware("http")
-    async def measure(request: Request, call_next) -> Response:
-        start = time.perf_counter()
-        response = await call_next(request)
+    def record(request: Request, status_code: str, elapsed: float) -> None:
         # Use the route pattern (/api/tickets/{ticket_id}) so IDs don't create
         # a new time series for every ticket.
         route = getattr(request.scope.get("route"), "path", "unmatched")
         if route != "/metrics":
-            requests.labels(request.method, route, str(response.status_code)).inc()
-            latency.labels(request.method, route).observe(time.perf_counter() - start)
+            requests.labels(request.method, route, status_code).inc()
+            latency.labels(request.method, route).observe(elapsed)
+
+    @app.middleware("http")
+    async def measure(request: Request, call_next) -> Response:
+        start = time.perf_counter()
+        # A handler that raises never comes back, so counting only the returned response
+        # left genuine crashes out of the numbers entirely. The caller still got a 500,
+        # and helpdesk_http_requests had no series for it at all: the one failure worth
+        # alerting on was the one the metrics could not see.
+        try:
+            response = await call_next(request)
+        except Exception:
+            record(request, "500", time.perf_counter() - start)
+            raise
+        record(request, str(response.status_code), time.perf_counter() - start)
         return response
 
     @app.get("/metrics", include_in_schema=False)

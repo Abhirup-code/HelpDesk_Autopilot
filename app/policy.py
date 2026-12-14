@@ -31,3 +31,7 @@ RESET_LINK_TTL = timedelta(minutes=15)
 NEW_HIRE_LINK_TTL = timedelta(hours=72)
 
 MIN_PASSWORD_LENGTH = 12
+# An upper bound as well, because hashing is deliberately slow and the length is the
+# caller's to choose. The API had one and the portal did not, so the same password was
+# refused through one front end and stored through the other.
+MAX_PASSWORD_LENGTH = 128
