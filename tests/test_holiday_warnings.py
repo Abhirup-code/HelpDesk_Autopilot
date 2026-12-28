@@ -38,7 +38,7 @@ def test_nothing_is_said_when_every_date_reads(monkeypatch, caplog):
 def test_the_default_list_is_quiet(monkeypatch, caplog):
     monkeypatch.delenv("HELPDESK_HOLIDAYS", raising=False)
     with caplog.at_level(logging.WARNING, logger="app.sla"):
-        assert len(sla.holidays()) == len(sla.DEFAULT_HOLIDAYS)
+        assert len(sla.holidays(2026)) == 7
     assert caplog.text == ""
 
 

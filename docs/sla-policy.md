@@ -13,7 +13,7 @@ The SLA clock starts when a ticket is created and stops when it is resolved. Tim
 
 ## Business hours
 
-The help desk is open 09:00 to 17:00 UTC, Monday to Friday, and closed on the dates in `HELPDESK_HOLIDAYS` (a comma-separated list of `YYYY-MM-DD`, defaulting to the usual US public holidays).
+The help desk is open 09:00 to 17:00 UTC, Monday to Friday, and closed on the dates in `HELPDESK_HOLIDAYS` (a comma-separated list of `YYYY-MM-DD`, defaulting to the usual US public holidays, worked out for each year and moved to the Friday or Monday when they fall on a weekend).
 
 A business-day target starts counting from the next moment the desk is open. A P3 raised at 23:10 on Wednesday starts at 09:00 on Thursday and is due at 09:00 on Friday, rather than being due at 23:10 on Thursday when nobody is there.
 
