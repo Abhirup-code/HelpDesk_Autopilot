@@ -13,7 +13,9 @@ from app.policy import (
     REQUESTABLE_GROUPS,
 )
 
-NAME_PATTERN = r"^[A-Za-z][A-Za-z '\-]{0,63}$"
+# Letters of any alphabet, with the marks some of them are written with. A-Z alone turned
+# away José and Zoë, and O’Brien as a phone types it.
+NAME_PATTERN = r"^\p{L}[\p{L}\p{M} '’\-]{0,63}$"
 USERNAME_PATTERN = r"^[a-z][a-z0-9]{1,31}$"
 
 

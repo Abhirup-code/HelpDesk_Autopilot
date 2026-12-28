@@ -29,14 +29,26 @@ from app.policy import DEPARTMENT_GROUPS, NEW_HIRE_LINK_TTL, PRIVILEGED_GROUPS, 
 ACTOR = "autopilot"
 
 
+# Letters that are not a plain letter with an accent, so removing accents loses them whole:
+# Łukasz became "ukasz" and Øyvind "yvind".
+SPELLED_OUT = str.maketrans(
+    {"ł": "l", "ø": "o", "đ": "d", "ð": "d", "þ": "th", "ß": "ss", "æ": "ae", "œ": "oe", "ı": "i"}
+)
+
+
 def make_username(first: str, last: str, taken) -> str:
     """First initial + last name, letters only, made unique with a number."""
 
     def letters(text: str) -> str:
-        plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+        spelled = text.lower().translate(SPELLED_OUT)
+        plain = unicodedata.normalize("NFKD", spelled).encode("ascii", "ignore").decode()
         return "".join(ch for ch in plain.lower() if ch.isalpha())
 
-    base = (letters(first)[:1] + letters(last))[:20] or "user"
+    base = (letters(first)[:1] + letters(last))[:20]
+    if len(base) < 2:
+        # Nothing here can spell a name from another alphabet, and a username of one letter
+        # is one the offboarding form would refuse later. IT can rename the account.
+        base = "user"
     candidate, n = base, 2
     while taken(candidate):
         candidate, n = f"{base}{n}", n + 1

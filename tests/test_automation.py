@@ -42,6 +42,21 @@ def test_username_strips_accents_and_symbols():
     assert make_username("Zoë", "O'Brien-Núñez", lambda u: False) == "zobriennunez"
 
 
+@pytest.mark.parametrize(
+    ("first", "last", "username"),
+    [
+        ("Łukasz", "Żak", "lzak"),
+        ("Øyvind", "Ås", "oas"),
+        ("Jürgen", "Groß", "jgross"),
+        ("Þóra", "Æsir", "taesir"),
+        ("Li", "王", "user"),
+        ("小明", "王", "user"),
+    ],
+)
+def test_username_keeps_letters_that_are_not_just_accents(first, last, username):
+    assert make_username(first, last, lambda u: False) == username
+
+
 def test_username_gets_number_when_taken():
     taken = {"jdoe", "jdoe2"}
     assert make_username("Jane", "Doe", taken.__contains__) == "jdoe3"
@@ -235,6 +250,18 @@ def test_employee_cannot_request_new_hire(client):
 def test_new_hire_details_are_validated(client, bad):
     ticket = {**NEW_HIRE, "details": {**NEW_HIRE["details"], **bad}}
     assert post(client, "liam", **ticket).status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [("José", "Núñez"), ("Zoë", "O’Brien"), ("Łukasz", "Żak"), ("Jose\u0301", "Li")],
+)
+def test_a_new_hire_can_have_any_letters_in_their_name(client, directory, first, last):
+    """The form took A to Z only, so HR could not file a ticket for any of these people."""
+    details = {**NEW_HIRE["details"], "first_name": first, "last_name": last}
+    body = post(client, "liam", **{**NEW_HIRE, "details": details}).json()
+    assert body["status"] == "auto_resolved"
+    assert directory.people[body["details"]["username"]].last == last
 
 
 def test_details_not_allowed_on_other_ticket_types(client):
