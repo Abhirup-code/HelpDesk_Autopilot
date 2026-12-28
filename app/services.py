@@ -6,7 +6,7 @@ codes in both places, so the rules can't drift apart between the two front ends.
 
 import csv
 import io
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_, select
@@ -295,6 +295,7 @@ def reopen_ticket(session: Session, user: User, ticket_id: int, reason: str) -> 
         AuditEvent(
             actor=user.username,
             action="ticket.reopen",
+            at=now,
             target=ticket.requester.username,
             ticket_id=ticket.id,
             detail=f"reopen #{ticket.reopen_count}: {text[:200]}",
@@ -395,6 +396,23 @@ def rate_ticket(
     return ticket
 
 
+def _clock_started(session: Session, ticket: Ticket) -> datetime:
+    """When the clock now running began: at the last reopen, or when the ticket was raised.
+
+    The gap between two targets depends on where it is measured from, because one of them
+    skips nights and weekends and the other does not. Measured from the day the ticket was
+    first raised, a reopened one could be given a due time that had already passed.
+    """
+    if not ticket.reopen_count:
+        return aware(ticket.created_at)
+    reopened = session.scalar(
+        select(func.max(AuditEvent.at)).where(
+            AuditEvent.ticket_id == ticket.id, AuditEvent.action == "ticket.reopen"
+        )
+    )
+    return aware(reopened or ticket.created_at)
+
+
 def change_priority(session: Session, user: User, ticket_id: int, new: Priority) -> Ticket:
     """Raise or lower a ticket's priority, moving its due time to match."""
     if user.role != Role.AGENT:
@@ -407,13 +425,13 @@ def change_priority(session: Session, user: User, ticket_id: int, new: Priority)
     old = ticket.priority
     if new == old:
         return ticket
-    created = aware(ticket.created_at)
+    started = _clock_started(session, ticket)
     details = ticket.details or {}
     # Move the due time by the difference between the two targets, rather than
     # recalculating it from scratch. That keeps any time the clock spent paused,
     # and keeps the date rules (a new hire's start date) in charge where they apply.
-    was = sla.ticket_due_at(ticket.type, old, created, details)
-    now_due = sla.ticket_due_at(ticket.type, new, created, details)
+    was = sla.ticket_due_at(ticket.type, old, started, details)
+    now_due = sla.ticket_due_at(ticket.type, new, started, details)
     ticket.priority = new
     ticket.due_at = aware(ticket.due_at) + (now_due - was)
     session.add(
