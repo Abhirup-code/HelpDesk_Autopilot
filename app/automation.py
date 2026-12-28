@@ -216,12 +216,25 @@ class Automator:
         username = ticket.details["username"]
         if self.directory.is_disabled(username):
             raise DirectoryError(f"{username} is already disabled")
-        removed = self.directory.groups_of(username)
-        for group in removed:
-            self.directory.remove_from_group(username, group)
+        # Disabling the account is the part that matters, so nothing before it may stop it.
+        # One group that would not let go (OpenLDAP refuses to remove a group's last
+        # member) used to end the run there, and the person who had left could still sign
+        # in. The groups still go first: disabling moves the account in the directory.
+        removed, stuck = [], []
+        for group in self.directory.groups_of(username):
+            try:
+                self.directory.remove_from_group(username, group)
+            except DirectoryError as exc:
+                stuck.append(f"{group} ({exc})")
+                continue
+            removed.append(group)
             self.audit("group.remove", username, ticket, group)
         self.directory.disable_user(username)
         self.audit("user.disable", username, ticket, f"groups removed: {', '.join(removed)}")
+        if stuck:
+            raise DirectoryError(
+                f"{username} is disabled, but could not be removed from: {', '.join(stuck)}"
+            )
         self.notify(
             ticket.requester,
             f"Offboarding complete: {username}",

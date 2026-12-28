@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app import automation
 from app.automation import make_username
+from app.directory import DirectoryError
 from app.models import AuditEvent, ResetToken
 from tests.conftest import auth
 
@@ -292,6 +293,31 @@ def test_future_offboarding_waits_for_last_day(client, directory, monkeypatch):
     run = client.post("/api/automation/run-due", headers=auth("ava")).json()
     assert run == {"offboardings_processed": 1}
     assert directory.is_disabled("emma")
+
+
+def test_a_group_that_will_not_let_go_does_not_keep_the_account_open(
+    client, app, directory, monkeypatch
+):
+    """The run stopped at the first refusal, before the account was ever disabled."""
+    directory.add_to_group("emma", "finance-share")
+    remove = directory.remove_from_group
+
+    def refuse_one(username, group):
+        if group == "all-staff":
+            raise DirectoryError("group must have a member")
+        remove(username, group)
+
+    monkeypatch.setattr(directory, "remove_from_group", refuse_one)
+    body = post(client, "liam", **offboarding()).json()
+
+    assert directory.is_disabled("emma")
+    assert directory.groups_of("emma") == ["all-staff"]
+    # IT still gets it, with the one thing left to do.
+    assert body["status"] == "in_progress"
+    assert "emma is disabled" in body["automation_error"]
+    assert "all-staff" in body["automation_error"]
+    actions = [a[:3] for a in audit(app)]
+    assert ("user.disable", "emma", "groups removed: finance-share") in actions
 
 
 def test_offboarding_unknown_user_is_rejected(client):
