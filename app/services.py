@@ -272,6 +272,16 @@ def reopen_ticket(session: Session, user: User, ticket_id: int, reason: str) -> 
             status.HTTP_422_UNPROCESSABLE_CONTENT, "Say what is still wrong when you reopen"
         )
     now = utcnow()
+    rated = ""
+    if ticket.satisfaction is not None:
+        # The rating was for a fix that did not hold. Left in place it stayed in the
+        # average, and the requester was told they had already rated the ticket when they
+        # came to rate the one that worked. The audit log keeps what they said.
+        rated = f" (was rated {ticket.satisfaction} out of 5"
+        rated += f": {ticket.satisfaction_comment})" if ticket.satisfaction_comment else ")"
+        ticket.satisfaction = None
+        ticket.satisfaction_comment = None
+        ticket.satisfaction_at = None
     ticket.reopen_count += 1
     ticket.set_status(Status.IN_PROGRESS, now)
     # A fresh clock from now: the old due time is long past and judging the second
@@ -298,7 +308,7 @@ def reopen_ticket(session: Session, user: User, ticket_id: int, reason: str) -> 
             at=now,
             target=ticket.requester.username,
             ticket_id=ticket.id,
-            detail=f"reopen #{ticket.reopen_count}: {text[:200]}",
+            detail=f"reopen #{ticket.reopen_count}: {text[:200]}{rated}",
         )
     )
     if ticket.assignee is not None and ticket.assignee_id != user.id:
