@@ -117,6 +117,12 @@ class Automator:
             )
         )
 
+    def require_active(self, username: str) -> None:
+        if not self.directory.user_exists(username):
+            raise DirectoryError(f"No directory account for {username}")
+        if self.directory.is_disabled(username):
+            raise DirectoryError(f"The account {username} is disabled")
+
     def issue_link(self, username: str, ticket: Ticket | None, ttl: timedelta) -> str:
         return issue_password_link(self.session, username, self.base_url, ttl, ticket)
 
@@ -171,8 +177,7 @@ class Automator:
 
     def password_reset(self, ticket: Ticket) -> None:
         user = ticket.requester
-        if not self.directory.user_exists(user.username):
-            raise DirectoryError(f"No directory account for {user.username}")
+        self.require_active(user.username)
         link = self.issue_link(user.username, ticket, RESET_LINK_TTL)
         self.notify(
             user,
@@ -259,8 +264,7 @@ class AccessFlow:
 
     def start(self, ticket: Ticket) -> None:
         user, group = ticket.requester, ticket.details["group"]
-        if not self.a.directory.user_exists(user.username):
-            raise DirectoryError(f"No directory account for {user.username}")
+        self.a.require_active(user.username)
         if group in self.a.directory.groups_of(user.username):
             self.a.notify(user, f"You already have {group}", "No change was needed.")
             self.a.resolve(ticket)
@@ -296,6 +300,10 @@ class AccessFlow:
 
     def grant(self, ticket: Ticket) -> None:
         user, group = ticket.requester, ticket.details["group"]
+        # Asked again here because an approval can wait for days. Approving a request from
+        # somebody offboarded in the meantime put them back in a group, after the audit
+        # log had recorded every group as removed.
+        self.a.require_active(user.username)
         self.a.directory.add_to_group(user.username, group)
         self.a.audit("group.add", user.username, ticket, group)
         self.a.notify(user, f"Access granted: {group}", f"You were added to {group}.")
