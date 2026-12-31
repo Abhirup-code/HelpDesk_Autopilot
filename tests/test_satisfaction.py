@@ -97,3 +97,23 @@ def test_the_rating_is_in_the_audit_log(client):
     rate(client, ticket_id, 4)
     log = client.get(f"/api/audit?ticket_id={ticket_id}", headers=auth("ava")).json()
     assert next(e for e in log if e["action"] == "ticket.rated")["detail"] == "4 out of 5"
+
+
+def test_a_reopened_ticket_can_be_rated_again(client):
+    """The first rating was for the fix that failed, and it blocked the one that counts."""
+    ticket_id = a_resolved_ticket(client)
+    rate(client, ticket_id, 5, "Quick!")
+    client.post(
+        f"/api/tickets/{ticket_id}/reopen", json={"reason": "Broken again"}, headers=auth("emma")
+    )
+    assert (
+        client.get(f"/api/tickets/{ticket_id}", headers=auth("emma")).json()["satisfaction"] is None
+    )
+    client.patch(
+        f"/api/tickets/{ticket_id}/status", json={"status": "resolved"}, headers=auth("ava")
+    )
+    second = rate(client, ticket_id, 2)
+    assert second.status_code == 200
+    assert second.json()["satisfaction"] == 2
+    log = client.get(f"/api/audit?ticket_id={ticket_id}", headers=auth("ava")).json()
+    assert any("was rated 5 out of 5: Quick!" in e["detail"] for e in log)

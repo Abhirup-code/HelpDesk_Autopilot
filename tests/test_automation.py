@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app import automation
 from app.automation import make_username
+from app.directory import DirectoryError
 from app.models import AuditEvent, ResetToken
 from tests.conftest import auth
 
@@ -39,6 +40,21 @@ def test_username_is_first_initial_and_last_name():
 
 def test_username_strips_accents_and_symbols():
     assert make_username("Zoë", "O'Brien-Núñez", lambda u: False) == "zobriennunez"
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "username"),
+    [
+        ("Łukasz", "Żak", "lzak"),
+        ("Øyvind", "Ås", "oas"),
+        ("Jürgen", "Groß", "jgross"),
+        ("Þóra", "Æsir", "taesir"),
+        ("Li", "王", "user"),
+        ("小明", "王", "user"),
+    ],
+)
+def test_username_keeps_letters_that_are_not_just_accents(first, last, username):
+    assert make_username(first, last, lambda u: False) == username
 
 
 def test_username_gets_number_when_taken():
@@ -236,6 +252,18 @@ def test_new_hire_details_are_validated(client, bad):
     assert post(client, "liam", **ticket).status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("first", "last"),
+    [("José", "Núñez"), ("Zoë", "O’Brien"), ("Łukasz", "Żak"), ("Jose\u0301", "Li")],
+)
+def test_a_new_hire_can_have_any_letters_in_their_name(client, directory, first, last):
+    """The form took A to Z only, so HR could not file a ticket for any of these people."""
+    details = {**NEW_HIRE["details"], "first_name": first, "last_name": last}
+    body = post(client, "liam", **{**NEW_HIRE, "details": details}).json()
+    assert body["status"] == "auto_resolved"
+    assert directory.people[body["details"]["username"]].last == last
+
+
 def test_details_not_allowed_on_other_ticket_types(client):
     assert post(client, "emma", type="hardware", details={"x": 1}).status_code == 422
 
@@ -292,6 +320,31 @@ def test_future_offboarding_waits_for_last_day(client, directory, monkeypatch):
     run = client.post("/api/automation/run-due", headers=auth("ava")).json()
     assert run == {"offboardings_processed": 1}
     assert directory.is_disabled("emma")
+
+
+def test_a_group_that_will_not_let_go_does_not_keep_the_account_open(
+    client, app, directory, monkeypatch
+):
+    """The run stopped at the first refusal, before the account was ever disabled."""
+    directory.add_to_group("emma", "finance-share")
+    remove = directory.remove_from_group
+
+    def refuse_one(username, group):
+        if group == "all-staff":
+            raise DirectoryError("group must have a member")
+        remove(username, group)
+
+    monkeypatch.setattr(directory, "remove_from_group", refuse_one)
+    body = post(client, "liam", **offboarding()).json()
+
+    assert directory.is_disabled("emma")
+    assert directory.groups_of("emma") == ["all-staff"]
+    # IT still gets it, with the one thing left to do.
+    assert body["status"] == "in_progress"
+    assert "emma is disabled" in body["automation_error"]
+    assert "all-staff" in body["automation_error"]
+    actions = [a[:3] for a in audit(app)]
+    assert ("user.disable", "emma", "groups removed: finance-share") in actions
 
 
 def test_offboarding_unknown_user_is_rejected(client):

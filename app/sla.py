@@ -2,7 +2,8 @@
 
 import logging
 import os
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from functools import lru_cache
 
 from app.models import Priority, TicketType
 
@@ -13,23 +14,53 @@ log = logging.getLogger(__name__)
 WORK_START = time(9, 0)
 WORK_END = time(17, 0)
 
-# Days the help desk is closed, on top of weekends. Set HELPDESK_HOLIDAYS to a
-# comma-separated list of YYYY-MM-DD dates to match your own calendar.
-DEFAULT_HOLIDAYS = (
-    "2026-01-01",  # New Year's Day
-    "2026-05-25",  # Memorial Day
-    "2026-07-03",  # Independence Day, observed
-    "2026-09-07",  # Labor Day
-    "2026-11-26",  # Thanksgiving
-    "2026-11-27",  # day after Thanksgiving
-    "2026-12-25",  # Christmas Day
-)
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
 
 
-def holidays() -> frozenset[date]:
-    """The closed days, from the environment when it says so."""
+def _observed(day: date) -> date:
+    """A holiday on a Saturday is taken on the Friday, and one on a Sunday on the Monday."""
+    return day + timedelta(days={5: -1, 6: 1}.get(day.weekday(), 0))
+
+
+@lru_cache(maxsize=32)
+def us_holidays(year: int) -> frozenset[date]:
+    """The usual US office holidays, on the days they are observed in this year.
+
+    Worked out rather than listed. The list only had 2026 in it, so from New Year's Day 2027
+    the desk counted as open on every holiday, and tickets fell due and breached on days
+    nobody was there.
+    """
+    memorial = date(year, 5, 31)
+    memorial -= timedelta(days=memorial.weekday())
+    thanksgiving = _nth_weekday(year, 11, 3, 4)
+    days = {
+        _observed(date(year, 1, 1)),
+        memorial,
+        _observed(date(year, 7, 4)),
+        _nth_weekday(year, 9, 0, 1),  # Labor Day
+        thanksgiving,
+        thanksgiving + timedelta(days=1),
+        _observed(date(year, 12, 25)),
+    }
+    if date(year, 12, 31).weekday() == 4:
+        # Next New Year's Day is a Saturday, so it is taken on the last day of this year.
+        days.add(date(year, 12, 31))
+    return frozenset(d for d in days if d.year == year)
+
+
+def holidays(year: int | None = None) -> frozenset[date]:
+    """The days the desk is closed on top of weekends.
+
+    Set HELPDESK_HOLIDAYS to a comma-separated list of YYYY-MM-DD dates to use your own
+    calendar. Without it, the US holidays of the year asked for, or of this one.
+    """
     raw = os.environ.get("HELPDESK_HOLIDAYS")
-    values = [v.strip() for v in raw.split(",")] if raw else list(DEFAULT_HOLIDAYS)
+    if not raw:
+        return us_holidays(year or datetime.now(UTC).year)
+    values = [v.strip() for v in raw.split(",")]
     days = set()
     ignored = []
     for value in values:
@@ -54,7 +85,7 @@ def holidays() -> frozenset[date]:
 
 
 def is_working_day(day: date) -> bool:
-    return day.weekday() < 5 and day not in holidays()
+    return day.weekday() < 5 and day not in holidays(day.year)
 
 
 def next_working_moment(moment: datetime) -> datetime:
